@@ -2419,3 +2419,112 @@ If the assistant was in the middle of doing something, like raising a ticket, th
 There are two numbers to agree. How long the pause can be, and how many minutes of conversation we can afford to lose. Shorter and fewer both cost more, because we keep more of the second office running all the time. With today's choices that is 30 minutes and 5 minutes. I can show you what 2 hours or 2 minutes would cost."
 
 For the architect: the two numbers are RTO and RPO, and you never needed to say either.
+
+## Day 51 — [Revision Drill: MCP at Scale & Capstone System Design](revision-drills/day-51-mcp-at-scale-and-capstone-system-design/README.md)
+
+**Q1 An export tool on your MCP server works in test and fails about half the time in production. Production has two replicas behind a round-robin. Why, and what is the design rule? (Day 20 · state)**
+
+Since the 2026-07-28 revision the protocol has no session. `initialize` and `Mcp-Session-Id` are gone, and the release post says any request can land on any instance behind a plain round-robin load balancer. The tool kept its export in a Python dict. Test had one process, so the follow-up call found it. Production has two, so the follow-up lands on the replica that never saw it.
+
+The rule: the protocol is stateless, the application does not have to be. State that outlives one call needs a handle that the tool returns and the model passes back as an argument, and the handle must resolve in a store every replica can reach.
+
+- **Store.** Redis or Postgres with an expiry. Sticky routing only hides the bug until a replica restarts.
+- **Binding.** The model carries the handle, so treat it as attacker-controlled. Look it up together with the caller's identity. A handle that works for any caller is an IDOR.
+- **Shape.** Random and opaque, or signed if it carries data. Never a row id.
+
+The lab shows it: 10 of 10 follow-ups fail with the dict when calls alternate, 10 of 10 pass with a shared store.
+
+**Q2 List results now carry ttlMs and cacheScope. What do they buy you at 50k users, and how does a wrong value become a security incident? (Day 20 · caching)**
+
+They let a client reuse `tools/list` without asking again. In the lab a client that asked 50 times sent 1 request with `ttlMs` 60000 and 50 with 0. In the capacity model, 50k users with three sessions a day across 40 servers is 6 million list requests a day with no cache and 24,000 with a one-hour TTL held by 60 agent workers.
+
+The two values are also a security setting.
+
+- **`cacheScope`.** `public` says the result is the same for every caller. If your list is filtered by role and you mark it public, a shared cache can hand a manager's tools to an intern. The Python SDK keeps private entries apart by a partition, and its docstring says to derive that partition from a verified credential and never from request data.
+- **`ttlMs`.** It is your revocation delay for discovery. Remove a tool and clients may still offer it for up to the TTL. The SDK clamps it at 24 hours.
+
+So the list cache is never the control. Authorisation is checked again on every `tools/call`. I would set minutes for role-filtered lists and an hour for public ones, and state both in the LLD.
+
+**Q3 You have 40 internal MCP servers. Do agents connect to each one, or do you put an MCP gateway in front? What can the gateway do that a server cannot, and what new risk does it add? (Day 20 · gateway)**
+
+At 40 servers I put a gateway in front. Three jobs belong in one place.
+
+- **Identity.** It verifies the user's token once and exchanges it for a token scoped to the one server being called. Servers never receive a token that was issued for something else.
+- **Exposure.** It decides which tools a role can see, so the prompt carries 25 tools and not 320.
+- **Evidence.** One audit record, one rate limit and one kill switch per tool.
+
+The 2026-07-28 revision makes this cheaper. Streamable HTTP requests must carry `Mcp-Method` and `Mcp-Name` headers, and the release post says gateways can route and authorize on headers directly.
+
+The new risks:
+
+- **Header and body can disagree.** If the gateway authorises `Mcp-Name: search_policies` and the body calls `raise_ticket`, that is a bypass. The spec defines a `HeaderMismatch` error (-32020). I would test that my server SDK rejects a mismatch and not assume it.
+- **Confused deputy.** If the gateway calls servers with its own broad credential, every user gets the gateway's rights. Hence the token exchange.
+- **One more thing that can be down.** It needs the same N+1 and the same supply-chain controls as the model gateway.
+
+Products to name: IBM ContextForge, and the MCP gateway inside LiteLLM. I have not benchmarked either.
+
+**Q4 Half your servers still run the v1 Python SDK with sessions. Clients are moving to 2026-07-28. Give me the migration plan. (Day 20 · migration)**
+
+First, what breaks. In SDK v2, `from mcp.server.fastmcp import FastMCP` raises `ModuleNotFoundError`. The class is now `MCPServer` in `mcp.server.mcpserver`. Transport settings moved from the constructor to `run()`, `streamablehttp_client` became `streamable_http_client`, and `httpx` became `httpx2`. An unpinned `pip install mcp` in a Dockerfile is an outage waiting for the next build.
+
+The plan:
+
+1.  **Pin** every server to its current version today.
+2.  **Inventory** each server: SDK version, protocol revision, and whether it uses sessions, sampling, roots or logging. The last three are deprecated with at least a twelve-month window.
+3.  **Clients first.** The v2 `Client` defaults to `mode="auto"`. It probes `server/discover` and falls back to `initialize`, so one client talks to both generations.
+4.  **Two pools at the gateway.** Legacy servers keep sticky routing because they still hold sessions. Migrated servers go to plain round robin.
+5.  **Per server:** move state to handles, upgrade, run contract tests on the tool schemas, canary, then remove stickiness.
+
+What I would tell the reviewer: the upgrade is not the risk. The risk is a server that silently depended on its session for state.
+
+**Q5 The agent in your 50k-employee assistant can see all 320 tools from 40 servers. What does that cost, and what do you do about it? (Day 30 · cost)**
+
+I measured 111 tokens for a small tool definition in the lab. Real enterprise tools are often larger. At 111, 320 tools is about 35,500 input tokens on every model turn of every agent request.
+
+With the capstone numbers, 8.8M requests a month, 20% routed to the agent and three model turns each, that is about 188 billion tokens a month for definitions alone. At a placeholder 0.50 per million that is 93,800 a month, or 26,300 if 80% of calls hit a prompt cache with a 90% read discount.
+
+| Exposure         | Tools in prompt | Tokens a turn | No cache | Cached |
+|------------------|-----------------|---------------|----------|--------|
+| Every tool       | 320             | 35,520        | 93,773   | 26,256 |
+| Per-role toolset | 25              | 2,775         | 7,326    | 2,051  |
+| Tool search      | 8               | 888           | 2,735    | 2,735  |
+
+Two things to say out loud. Cost is the smaller problem: a model choosing among 320 similar tools picks the wrong one more often, and the context left for evidence shrinks. And the cheapest row per turn is not the cheapest overall. Tool search changes the tool block per request, so I modelled it as uncacheable with half an extra turn, and it comes out above the cached per-role set.
+
+My design: per-role toolsets enforced at the gateway as the default, and tool search only for the long tail.
+
+**Q6 Size the tool plane for 50k employees. Where is the real bottleneck? (Day 30 · capacity)**
+
+The arithmetic first. 50,000 users at 8 queries a day is 400,000 requests. 20% are actions with two tool calls each, so 160,000 tool calls a day. If 18% of the day falls in the busiest hour and the peak second is twice that hour's average, the peak is 16 calls a second. At 40 calls a second per replica that is one replica. I run two per zone for N+1, not for throughput.
+
+So the MCP pool is not the bottleneck. Three things are.
+
+- **Back-end limits.** The HR and ticketing systems have their own API quotas, and they were sized for humans clicking, not for agents. Each back end gets a bulkhead: its own concurrency cap and queue, so one slow system cannot hold every worker.
+- **Discovery traffic.** With no list cache it is 6 million requests a day, about 37 times the real tool calls.
+- **The prompt.** The token cost from the previous question is larger than the compute for the pool.
+
+I would state each assumption, then say which one I would measure first: tool calls per action, because it multiplies everything.
+
+**Q7 It is 10:00 IST and the HR system behind get_leave_balance is down. What does the assistant do? (Day 30 · failure)**
+
+Degrade one capability and keep the rest.
+
+- **Fail fast.** A short timeout on the tool and a circuit breaker per back end. Without the breaker, every agent worker waits on a dead system at the busiest hour and the outage spreads to questions that never needed HR.
+- **Tell the model the truth.** The tool returns a structured error that says the system is unavailable and whether a retry is useful. The agent says that to the user. It must not fall back to answering a balance from retrieved policy text, and the eval set should contain that case.
+- **Keep reads of documents working.** "How many days of earned leave do I get" is a policy question and RAG still answers it.
+- **Writes.** A leave request that timed out is "unknown", not "failed". It carries an idempotency key and goes to reconciliation, which is the Day 49 rule.
+- **Stop offering it.** While the breaker is open the gateway can drop the tool from the list. With a TTL of minutes, clients catch up within that window.
+
+In the NFR table this is one line: availability is stated per capability. Document Q&A has one target and each action has the target of its back end.
+
+**Q8 The CIO asks why you will not just plug in all 40 MCP servers this quarter. Two minutes, no jargon. (Day 30 · stakeholder)**
+
+"Think of the assistant as a new employee. On day one we could give them a key to every system in the company. They would spend the first part of every task reading 320 instruction sheets to find the right one, they would sometimes pick the wrong one, and if someone tricked them, every door would be open.
+
+So we give keys by role. An HR assistant gets about 25 tools. Every use goes through one front desk that checks who is asking, writes it down and can switch a tool off in a minute.
+
+It is also cheaper. Reading all the instruction sheets on every task would cost roughly ten times what the role-based set costs, on our current numbers.
+
+The plan is three waves. Read-only tools for HR and IT first. Then tools that make changes, starting with tickets, where a mistake is easy to undo. Then the long tail, on request. Each wave has a test set that must pass before it goes live."
+
+For the architect: you described least privilege, a gateway, token cost and a phased rollout with eval gates, and used none of those words.

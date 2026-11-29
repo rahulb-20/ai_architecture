@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 318" role="img" aria-label="Agent workers call an MCP gateway, which routes to a round-robin pool of stateless MCP replicas. Replicas share a handle store and call back-end systems." font-family="IBM Plex Sans, system-ui, sans-serif">
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#566273"/></marker></defs>
+  <rect x="0" y="0" width="780" height="318" fill="#ffffff"/>
+  <text x="12" y="20" font-size="12" fill="#566273">The tool plane of the knowledge assistant</text>
+
+  <rect x="12" y="52" width="158" height="84" rx="6" fill="#f6f7f9" stroke="#dde2ea"/>
+  <text x="91" y="78" font-size="13" font-weight="600" fill="#17202b" text-anchor="middle">Agent workers</text>
+  <text x="91" y="97" font-size="12" fill="#566273" text-anchor="middle">LangGraph runtime</text>
+  <text x="91" y="115" font-size="12" fill="#566273" text-anchor="middle">MCP client + list cache</text>
+
+  <rect x="214" y="40" width="176" height="108" rx="6" fill="#e5edff" stroke="#0f62fe" stroke-width="2"/>
+  <text x="302" y="64" font-size="13" font-weight="600" fill="#17202b" text-anchor="middle">MCP gateway</text>
+  <text x="302" y="84" font-size="12" fill="#566273" text-anchor="middle">verify token, exchange it</text>
+  <text x="302" y="102" font-size="12" fill="#566273" text-anchor="middle">toolset per role</text>
+  <text x="302" y="120" font-size="12" fill="#566273" text-anchor="middle">rate limit, audit</text>
+  <text x="302" y="138" font-size="12" fill="#566273" text-anchor="middle">route on Mcp-Method</text>
+
+  <rect x="434" y="40" width="150" height="46" rx="6" fill="#f6f7f9" stroke="#dde2ea"/>
+  <text x="509" y="68" font-size="13" font-weight="600" fill="#17202b" text-anchor="middle">Replica A</text>
+  <rect x="434" y="102" width="150" height="46" rx="6" fill="#f6f7f9" stroke="#dde2ea"/>
+  <text x="509" y="130" font-size="13" font-weight="600" fill="#17202b" text-anchor="middle">Replica B</text>
+  <text x="509" y="166" font-size="12" fill="#566273" text-anchor="middle">round robin, no session</text>
+
+  <rect x="628" y="40" width="140" height="46" rx="6" fill="#fff3e0" stroke="#a15c00"/>
+  <text x="698" y="60" font-size="13" font-weight="600" fill="#17202b" text-anchor="middle">Handle store</text>
+  <text x="698" y="77" font-size="12" fill="#566273" text-anchor="middle">shared, with expiry</text>
+  <rect x="628" y="102" width="140" height="46" rx="6" fill="#f6f7f9" stroke="#dde2ea"/>
+  <text x="698" y="122" font-size="13" font-weight="600" fill="#17202b" text-anchor="middle">Back ends</text>
+  <text x="698" y="139" font-size="12" fill="#566273" text-anchor="middle">HR, ITSM, search</text>
+
+  <g stroke="#566273" stroke-width="1.5" fill="none" marker-end="url(#ah)">
+    <path d="M170 94H212"/><path d="M390 80L432 66"/><path d="M390 108L432 122"/>
+    <path d="M584 63H626"/><path d="M584 125H626"/><path d="M584 112L626 76"/><path d="M584 76L626 112"/>
+  </g>
+
+  <g font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">
+    <circle cx="191" cy="76" r="9" fill="#0f62fe"/><text x="191" y="80">1</text>
+    <circle cx="411" cy="48" r="9" fill="#0f62fe"/><text x="411" y="52">2</text>
+    <circle cx="605" cy="40" r="9" fill="#0f62fe"/><text x="605" y="44">3</text>
+  </g>
+
+  <line x1="12" y1="186" x2="768" y2="186" stroke="#dde2ea"/>
+  <g font-size="12.5" fill="#17202b">
+    <circle cx="21" cy="208" r="9" fill="#0f62fe"/><text x="21" y="212" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">1</text>
+    <text x="38" y="212">Each worker caches tools/list for ttlMs. In the lab, 50 asks became 1 request.</text>
+    <circle cx="21" cy="240" r="9" fill="#0f62fe"/><text x="21" y="244" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">2</text>
+    <text x="38" y="244">The gateway authorises on headers. Something must check that the header matches the body.</text>
+    <circle cx="21" cy="272" r="9" fill="#0f62fe"/><text x="21" y="276" font-size="11" font-weight="600" fill="#ffffff" text-anchor="middle">3</text>
+    <text x="38" y="276">Any replica answers any call, so a handle kept in process memory is lost on the next call.</text>
+  </g>
+  <text x="12" y="304" font-size="12" fill="#566273">At 50k employees the peak is about 16 tool calls a second. The cost is in the prompt, not in this pool.</text>
+</svg>

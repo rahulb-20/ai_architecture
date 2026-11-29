@@ -792,3 +792,23 @@ Decision
 
 Consequences
 :   + A pod loss costs one step of rework and a region loss costs at most the replication lag. Duplicate writes are prevented by keys, so a resume is safe under every durability mode. Storage is bounded by retention. − About 45% more platform run cost on our assumptions. Steps on `sync` pay a database round trip. Pruning removes time travel, so step-level audit must come from the trace store. Two regions can both believe they own a thread during a partial failure unless the old primary is fenced, and that step is manual. Not solved: 99.9% availability. The composite of our dependencies is about 99.65% in one region, and that needs degraded modes, which is a separate decision.
+
+## Day 51 — [Revision Drill: MCP at Scale & Capstone System Design](revision-drills/day-51-mcp-at-scale-and-capstone-system-design/README.md)
+
+Title
+:   Tool exposure and MCP gateway for the knowledge assistant
+
+Status
+:   Proposed · 2026-11-29
+
+Context
+:   The assistant serves 50k employees and is gaining actions. 40 internal systems are being wrapped as MCP servers, about 320 tools. Half the servers still run SDK v1 with sessions. On our assumptions, exposing every tool costs about 35,500 input tokens a model turn. Peak tool traffic is about 16 calls a second, so compute is not the constraint.
+
+Options
+:   (A) Agents connect to every server directly and see every tool. (B) An MCP gateway per region with per-role toolsets of about 25 tools, token exchange per server, and lists cached with `cacheScope` private and a TTL of minutes. (C) As B, but tool search for everything and no fixed toolsets.
+
+Decision
+:   B, with tool search added for the long tail only. Servers must be stateless on the 2026-07-28 revision before they join the round-robin pool. Legacy servers stay on a sticky pool with an end date. Authorisation is checked on every call and never inferred from the cached list. The gateway image is pinned by digest.
+
+Consequences
+:   + The prompt carries about 2,800 tokens of tool definitions and not 35,500, and that block is stable enough to cache. One place for audit, rate limits and the kill switch. Replicas can be added or lost without client impact. − The gateway is a new tier to run in three regions, and a compromise of it is a compromise of every tool. Toolsets are configuration that someone must own and review. Removing a tool takes up to the TTL to reach clients. Not solved: whether the model picks the right tool among 25. That needs an eval set per role.
