@@ -2528,3 +2528,158 @@ It is also cheaper. Reading all the instruction sheets on every task would cost 
 The plan is three waves. Read-only tools for HR and IT first. Then tools that make changes, starting with tickets, where a mistake is easy to undo. Then the long tail, on request. Each wave has a test set that must pass before it goes live."
 
 For the architect: you described least privilege, a gateway, token cost and a phased rollout with eval gates, and used none of those words.
+
+## Day 52 — [Revision Drill: Model Serving & Gateways + Agent Memory](revision-drills/day-52-model-serving-gateways-and-agent-memory/README.md)
+
+**Q1 Your copilot's input bill rose about 25% in the week the team switched prompt caching on. What happened and how do you prove it? (Day 23 · caching)**
+
+Something that changes on every request sits at the top of the prompt. The usual causes are a timestamp in the system prompt, a request ID, or a per-user memory block placed before the tool definitions.
+
+A prefix cache matches from the first token and stops at the first difference. With a clock on line one, no request matches any earlier one. Every request is then a cache write at 1.25x the input price and no request is a read at 0.1x. In the lab that layout has a cost index of exactly 1.25.
+
+Proof is in the usage fields the provider already returns:
+
+- `cache_creation_input_tokens` is large on every call.
+- `cache_read_input_tokens` is zero or close to it.
+
+Put the ratio of read tokens to total input tokens on the gateway dashboard, per route. It is the one number that tells you the layout is right.
+
+The fix is ordering. Tools and the system prompt first, because every user shares them. Then the per-user block. Then history. The clock goes in the last user message or in a tool. In the lab the same content reordered goes from cost index 1.25 to 0.21.
+
+Also check the minimum length. A prompt under the model's minimum is not cached and no error is returned, so a short prompt with caching "on" looks the same as a broken one.
+
+To the CFO: "We were paying a surcharge to store work we never reused. We moved one line and the surcharge became a discount."
+
+**Q2 Where does long-term memory go in the prompt, and what happens when the agent saves a memory in the middle of a session? (Day 19 · placement)**
+
+After everything shared and before the conversation. And the copy in the prompt should not change during the session.
+
+If the memory block is live, each save rewrites it. Every token after it, which is the whole conversation, stops matching the cache. In the lab that costs about six points of cached share: 84.9% with a live block and 90.6% with a frozen one.
+
+The frozen layout works like this:
+
+- At session start, read the user's memories from the store and render one block. Keep it byte-for-byte identical for the session. Sort the items, because a different order is a different prefix.
+- When a memory is saved mid-session, write it to the store and append one short line to the tail of the conversation. The prefix is untouched.
+- The next session renders a new snapshot.
+
+The model loses nothing within the session. The fact that caused the save is already in the conversation, a few turns up.
+
+Two exceptions, and I would name them before the reviewer does:
+
+- **A deletion or a withdrawn consent applies at once.** Re-render the block and pay the cache miss. Correctness beats cost here.
+- **A fact another session changed.** If the user has two sessions open, the frozen one is stale until it ends. For a chat assistant that is acceptable. For an agent that acts on the fact, read it from the store through a tool at the moment of use.
+
+**Q3 You self-host Granite on vLLM with four replicas behind a round-robin. Prefix caching is on in every replica and TTFT p95 is still poor. Why? (Day 23 · routing)**
+
+The cache is per replica and the load balancer does not know that. A user's conversation was prefilled on one replica. The next turn lands on that replica about one time in four. On the other three, only the shared static prompt is warm and the user's memory and history are computed again.
+
+In the lab, round robin reaches 79.9% cached with a TTFT p95 of 600 ms. Routing that follows the prefix reaches 93% with a p95 of 184 ms.
+
+The fix is cache-aware routing, and it has a failure mode I would raise myself. If the router only follows the longest cached prefix, every request goes where the cache is. In the lab that policy sends 100% of requests to one replica. The cached share looks excellent and the queue on that replica is the outage. My lab does not model queueing, so its TTFT for that row is flattering.
+
+So the score needs two terms: how much of the prefix a replica holds, and how busy it is. That is the default llm-d profile, `prefix-cache-scorer` weighted above `queue-scorer`. Two details matter:
+
+- **When no replica holds anything user-specific,** only the shared prompt is at stake. Send the request to the quietest replica.
+- **Explore a little.** llm-d routes some requests away from the warm pod on purpose and breaks affinity when the warm pod's predicted latency is much worse.
+
+For multi-tenant serving I would add `cache_salt` per tenant, so one tenant cannot learn another's prompts from response timing. That reduces sharing across tenants, which is the intent.
+
+**Q4 At 10:00 the autoscaler adds a fifth replica. For the next five minutes TTFT gets worse. Why, and what do you change? (Day 23 · scale-out)**
+
+Two things happen at once.
+
+**Sessions move.** With `user % N` routing, changing N from 4 to 5 moves every user whose two remainders differ. Only 4 in 20 stay put, so 80% of running sessions land on a replica that has never seen them. In the lab their cached share falls to 85.5%, against 94.4% for prefix-aware routing, which leaves a running session where its cache is.
+
+**The new replica is cold.** It has the model in memory and nothing in its KV cache. Its first requests pay full prefill for the shared prompt too.
+
+What I change:
+
+- **Route by prefix, or at least by consistent hashing.** Adding one of five replicas should move about a fifth of the keys.
+- **Warm before ready.** The readiness check sends the static prompt once, so the shared prefix is cached before the replica takes traffic.
+- **Scale earlier.** Scale on queue depth or time in queue, the Day 25 answer, because a replica that arrives at the peak takes minutes to load weights.
+- **Treat scale-down as cache loss.** Drain a replica and prefer removing the one holding the least active prefix.
+
+The line for the NFR table: TTFT targets are stated for steady state and for the five minutes after a scale event, separately.
+
+**Q5 The response cache hits 60% in test. Security review blocks it for the memory-enabled assistant. What did they find, and what do you build? (Days 19 and 23 · response cache)**
+
+The cache key is the question. Once answers depend on memory, two users asking the same question should get different answers, and the cache gives the second user the first user's.
+
+In the lab, a key of the question alone hits 98.9% of the time and serves 519 answers that belonged to someone else. A semantic cache is worse than an exact one here, because "what's my leave balance" and "how much leave do I have" also collide.
+
+Adding the user to every key fixes the leak and ruins the cache: 12.1% hit rate, because policy questions are no longer shared.
+
+The design is a scope decided at write time:
+
+- The agent records whether the answer read memory, a user-scoped tool or an ACL-filtered document.
+- If it did, the entry is stored under the user. If not, under a public scope. The default when unsure is private.
+- A lookup checks the public scope, then the user's own.
+
+In the lab that gives 73.1% with no wrong-user answers. For ACL-filtered retrieval the scope is the set of groups, not the user.
+
+I would also separate the two caches in the review, because they get confused. A prompt cache reuses computation and the model still generates a fresh answer, so it cannot return another user's text. A response cache returns stored text. Only the second can leak content. The first can leak through timing, which is what `cache_salt` and provider-side organisation isolation are for.
+
+**Q6 Do memories get written in the hot path or in the background? Decide for the 50k-employee assistant, with numbers. (Day 19 · write path)**
+
+Background by default, hot path only when the user asks.
+
+The LangGraph docs give the trade-off. Hot path is immediate and visible, and it adds latency and makes the agent do two jobs. Background adds no latency and has to decide when to run.
+
+On the lab's placeholder prices:
+
+- **Hot path** on 25% of turns is one more call to the main model each time, re-sending the whole prompt. About $10,300 a month with the good layout. With memory placed first it is about $22,400, because the re-sent prompt is mostly uncached.
+- **Background** is one extraction per session on a small model through a batch API. About $1,700 a month.
+
+That is roughly 6x, and the hot path also adds a model call to a quarter of turns.
+
+The split I would build:
+
+- **Explicit requests go hot.** "Remember that I prefer Hindi summaries" gets a tool call and a confirmation. The user expects to see it happen.
+- **Everything else goes to a queue** when the session goes idle. Debounce it, so a session that resumes is not extracted twice.
+
+What breaks in the background path, and the control for each:
+
+- **Lost work.** The queue is durable, and the write is an upsert keyed by user, session and turn, so a retry does not duplicate.
+- **Lag.** A second session opened a minute later does not see the memory. State that in the design. It is the price.
+- **Poisoning.** The extractor reads the transcript, so a pasted web page can ask to be remembered. The Day 43 poisoning controls belong at this point: only user-authored turns are eligible, and instructions are never stored as facts.
+
+**Q7 The gateway fails over from the primary provider to a secondary at peak. What happens to the prompt cache and to memory, and what does that do to your quotas? (Day 23 · fallback)**
+
+The cache is gone and the memory is fine, provided I own the memory.
+
+**Cache.** Prompt caches belong to one provider, one model and one organisation. The secondary has never seen these prefixes. Every conversation's first request there is a full-price write: 1.25x on the input instead of about 0.2x blended. Input cost per request is around six times normal until the prefixes are written, and TTFT rises too. This happens at the moment capacity is already short.
+
+**Quotas.** Day 42's rule was that quotas are counted in tokens. If budgets were sized on cached prices, a failover burns them several times faster. Tenants then hit their limits during an incident they did not cause. So:
+
+- Size the fallback budget on uncached prices.
+- Charge actual usage, and report cached and uncached tokens separately per tenant.
+- Decide in advance whether a provider failover suspends tenant budget enforcement, and write it down.
+
+**Access.** Since LiteLLM 1.108 a fallback to a model the caller may not use is skipped by default. That is the right default, and it means a tenant restricted to one provider for residency has no fallback at all. Their availability target is that provider's, and the NFR table should say so.
+
+**Memory.** It lives in my store, in Postgres, keyed by tenant and user. The same rendered block goes to either provider. If I had used a provider's hosted threads or memory feature, the failover would produce an assistant that has forgotten everyone. That portability is the reason to keep memory behind my own interface.
+
+One more check: the secondary model may tokenise and behave differently, so the eval set runs against it before it is allowed as a fallback target.
+
+**Q8 How do you prove the memory feature works before rollout? "It remembered my name" is not an eval. (Day 19 · evaluation)**
+
+I test five abilities separately, because they fail separately. They are LongMemEval's categories:
+
+- **Extraction.** A fact stated once, many turns ago, is recalled.
+- **Multi-session reasoning.** The answer needs facts from two different sessions.
+- **Temporal reasoning.** "What did I ask for before the migration?"
+- **Knowledge updates.** The user moved from Bengaluru to Pune. The answer is Pune.
+- **Abstention.** The user never said it. The assistant says it does not know.
+
+The benchmark is worth citing for scale: 500 questions, and a reported 30% accuracy drop for commercial assistants and long-context models. Its project page also finds that storing memory per round works better than per session.
+
+I would not run the public benchmark as my gate. I would write 50 to 100 scripted multi-session cases from our own domain, with these measures:
+
+- Recall of the right memory in the top k, measured apart from answer accuracy, so I know whether retrieval or reading failed.
+- Stale-answer rate on the update cases.
+- Abstention rate on the never-said cases.
+- **Cross-user leakage, which must be zero.** It is a hard gate, not a score.
+
+And two operational measures in the same run: cached share of input tokens and TTFT. A memory change that improves recall can halve the cache hit rate, as today's lab shows, and nobody sees it unless it sits in the same report.
+
+It goes in the Day 26 pipeline. A change to the extraction prompt, the memory block template or the store schema runs this set before merge.

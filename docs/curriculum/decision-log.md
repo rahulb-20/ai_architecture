@@ -812,3 +812,23 @@ Decision
 
 Consequences
 :   + The prompt carries about 2,800 tokens of tool definitions and not 35,500, and that block is stable enough to cache. One place for audit, rate limits and the kill switch. Replicas can be added or lost without client impact. − The gateway is a new tier to run in three regions, and a compromise of it is a compromise of every tool. Toolsets are configuration that someone must own and review. Removing a tool takes up to the TTL to reach clients. Not solved: whether the model picks the right tool among 25. That needs an eval set per role.
+
+## Day 52 — [Revision Drill: Model Serving & Gateways + Agent Memory](revision-drills/day-52-model-serving-gateways-and-agent-memory/README.md)
+
+Title
+:   Memory placement and cache-aware routing for the knowledge assistant
+
+Status
+:   Proposed · 2026-11-30
+
+Context
+:   The assistant serves 50k employees, 8.8M requests a month, and is gaining per-user memory. Prompts carry about 3,000 shared tokens of tools and instructions and about 500 tokens of memory. Managed traffic depends on provider prompt caching. Restricted units are served by 4 to 8 vLLM replicas. In the lab model, layout alone moves the cached share of input from 0% to 91% and the monthly bill by about two thirds.
+
+Options
+:   (A) Live memory block near the top of the system prompt, round-robin routing, memories written in the hot path. (B) Static prompt first, memory frozen per session with new memories at the tail, background extraction with explicit saves in the hot path, prefix plus load routing, response cache scoped at write time. (C) No memory block: the agent fetches memories through a tool when it needs them.
+
+Decision
+:   B. The prompt template is ordered shared, tenant, user, conversation, and that order is tested in CI by asserting the cached share on a replayed session. Deletions and consent changes re-render the block at once. Memory stays in our Postgres store behind a `MemoryStore` interface and never in a provider's hosted memory. C is kept for facts an agent acts on, which are read at the moment of use.
+
+Consequences
+:   + About 91% of input tokens are cache reads in the lab model, and a memory write costs no cached prefix. Failover to another provider keeps memory intact. One routing policy serves steady state and scale-out. − The memory block is up to one session stale. The background path adds a queue, a small model and a lag before other sessions see a memory. Prefix-aware routing needs cache state from every replica and is one more component to run. The response cache hit rate falls, because personal answers are no longer shared. Not solved: whether extracted memories are correct. That needs the five-ability eval set.

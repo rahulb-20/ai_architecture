@@ -79,6 +79,7 @@ Offline copies of the original interactive packs are in [`archive/html/`](archiv
 | 49 | [Revision Drill: Tool Calling & LangChain Core](revision-drills/day-49-tool-calling-and-langchain-core/README.md) | Lab (60–75 min): measure retries and duplicate writes, then build the loop |  |
 | 50 | [Revision Drill: LangGraph State & Architect Deliverables](revision-drills/day-50-langgraph-state-and-architect-deliverables/README.md) | Lab (60–75 min): kill a run, resume it, then price the DR tier |  |
 | 51 | [Revision Drill: MCP at Scale & Capstone System Design](revision-drills/day-51-mcp-at-scale-and-capstone-system-design/README.md) | Lab (60–75 min): break a stateless MCP pool, then price the tool plane |  |
+| 52 | [Revision Drill: Model Serving & Gateways + Agent Memory](revision-drills/day-52-model-serving-gateways-and-agent-memory/README.md) | Lab (60–75 min): move the memory block, then route for the cache |  |
 
 ## Cross-day indexes
 

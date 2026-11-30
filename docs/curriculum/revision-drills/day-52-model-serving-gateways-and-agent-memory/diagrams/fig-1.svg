@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 322" role="img" aria-label="Four prompt layouts drawn as bars. With a clock first nothing is cached. With memory first nothing is cached after a memory write. With the static prompt first, the static part is cached. With memory frozen for the session, everything except the newest turn is cached." font-family="IBM Plex Sans, system-ui, sans-serif">
+  <rect x="0" y="0" width="780" height="322" fill="#ffffff"/>
+  <text x="12" y="20" font-size="12" fill="#566273">One prompt on the turn after a memory write. Widths are to scale in tokens.</text>
+  <text x="716" y="20" font-size="12" fill="#566273" text-anchor="middle">cached, whole run</text>
+
+  <!-- row 1: timestamp_first -->
+  <text x="12" y="58" font-size="13" font-weight="600" fill="#1c2530">Clock first</text>
+  <text x="12" y="74" font-size="11" fill="#566273">timestamp_first</text>
+  <rect x="150" y="44" width="10" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <rect x="160" y="44" width="58" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <rect x="218" y="44" width="347" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <rect x="565" y="44" width="105" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <text x="189" y="65" font-size="11" fill="#4f3210" text-anchor="middle">memory</text>
+  <text x="391" y="65" font-size="11" fill="#4f3210" text-anchor="middle">tools + system, 3,072 tokens</text>
+  <text x="617" y="65" font-size="11" fill="#4f3210" text-anchor="middle">history</text>
+  <text x="716" y="66" font-size="15" font-weight="600" fill="#1c2530" text-anchor="middle">0.0%</text>
+  <line x1="155" y1="44" x2="155" y2="34" stroke="#566273"/>
+  <text x="160" y="37" font-size="11" fill="#566273">clock, 64 tokens, new on every request</text>
+
+  <!-- row 2: memory_first -->
+  <text x="12" y="120" font-size="13" font-weight="600" fill="#1c2530">Memory first</text>
+  <text x="12" y="136" font-size="11" fill="#566273">memory_first</text>
+  <rect x="150" y="106" width="58" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <rect x="208" y="106" width="347" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <rect x="555" y="106" width="113" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <text x="179" y="127" font-size="11" fill="#4f3210" text-anchor="middle">memory</text>
+  <text x="381" y="127" font-size="11" fill="#4f3210" text-anchor="middle">tools + system</text>
+  <text x="611" y="127" font-size="11" fill="#4f3210" text-anchor="middle">history</text>
+  <text x="716" y="128" font-size="15" font-weight="600" fill="#1c2530" text-anchor="middle">55.2%</text>
+
+  <!-- row 3: static_first -->
+  <text x="12" y="182" font-size="13" font-weight="600" fill="#1c2530">Static first</text>
+  <text x="12" y="198" font-size="11" fill="#566273">static_first</text>
+  <rect x="150" y="168" width="347" height="34" fill="#1f6f78" stroke="#ffffff"/>
+  <rect x="497" y="168" width="58" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <rect x="555" y="168" width="113" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <text x="323" y="189" font-size="11" fill="#ffffff" text-anchor="middle">tools + system</text>
+  <text x="526" y="189" font-size="11" fill="#4f3210" text-anchor="middle">memory</text>
+  <text x="611" y="189" font-size="11" fill="#4f3210" text-anchor="middle">history</text>
+  <text x="716" y="190" font-size="15" font-weight="600" fill="#1c2530" text-anchor="middle">84.9%</text>
+
+  <!-- row 4: static_first_frozen -->
+  <text x="12" y="244" font-size="13" font-weight="600" fill="#1c2530">Memory frozen</text>
+  <text x="12" y="260" font-size="11" fill="#566273">static_first_frozen</text>
+  <rect x="150" y="230" width="347" height="34" fill="#1f6f78" stroke="#ffffff"/>
+  <rect x="497" y="230" width="58" height="34" fill="#1f6f78" stroke="#ffffff"/>
+  <rect x="555" y="230" width="99" height="34" fill="#1f6f78" stroke="#ffffff"/>
+  <rect x="654" y="230" width="16" height="34" fill="#f0d2ae" stroke="#ffffff"/>
+  <text x="323" y="251" font-size="11" fill="#ffffff" text-anchor="middle">tools + system</text>
+  <text x="526" y="251" font-size="11" fill="#ffffff" text-anchor="middle">memory</text>
+  <text x="604" y="251" font-size="11" fill="#ffffff" text-anchor="middle">history</text>
+  <text x="716" y="252" font-size="15" font-weight="600" fill="#1c2530" text-anchor="middle">90.6%</text>
+  <line x1="662" y1="264" x2="662" y2="274" stroke="#566273"/>
+  <text x="668" y="284" font-size="11" fill="#566273" text-anchor="end">new memory + new turn, appended</text>
+
+  <!-- legend -->
+  <rect x="150" y="298" width="14" height="14" fill="#1f6f78"/>
+  <text x="170" y="310" font-size="12" fill="#1c2530">read from cache</text>
+  <rect x="290" y="298" width="14" height="14" fill="#f0d2ae"/>
+  <text x="310" y="310" font-size="12" fill="#1c2530">computed again</text>
+</svg>
